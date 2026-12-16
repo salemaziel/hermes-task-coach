@@ -1,6 +1,6 @@
-# Native Hermes runtime: optional Discord adapter
+# Native Hermes runtime — delivery route and optional Discord history adapter
 
-Discord is the only implemented history platform; unsupported platforms are rejected, never allowed to follow up. No new
+Only Discord supports history. Signal and phone use local-first delivery even on preserved legacy days. No new
 bot account, SDK, dependency or importing Hermes into arbitrary Python: the model uses Hermes's supported `discord` tool
 and the helper launches native `hermes send` as an argument array, not a shell command. The task and coaching engine
 stay transport-neutral.
@@ -232,6 +232,18 @@ numeric channel/thread, nonbot owner, bot ID, active profile and account identit
 ```json
 {"owner":"OWNER_ID","profile":"ACTIVE_PROFILE_ID","account":"ACCOUNT_ID","chat":"CHANNEL_ID","thread":"none"}
 ```
+
+Choose one primary route per data directory. For Signal use `signal:+15551234567`
+or `signal:group:GROUP_ID`. For hermes-relay use exactly `phone:phone`.
+Set platform to `signal` or `phone`, chat and channel_id to everything after the
+first colon, thread to `none`, and bot_id to the Hermes account ID or `hermes`.
+Keep owner distinct. Skip history consent. Draft limits including the automatic
+reply hint are 7500 characters on Signal and 4000 on phone. Discord allows 1800.
+
+Pass trusted quote IDs to `runtime context --reply-to-message-id` with the binding.
+Some senders, including Signal standalone, omit the native ID on success. A
+synthetic receipt advances scheduling but cannot match a quote. Ask which task
+the owner means and use `runtime record-engagement` with the genuine inbound ID.
 
 For a Discord thread, chat is the parent channel, thread is its actual ID, and channel_id/destination identify the
 thread itself (`discord:THREAD_ID`). For no thread, use the literal `none`, not an omitted field or wildcard. These
@@ -654,3 +666,19 @@ doubles, positive candidate/readback receipts, restart, opener then followup, an
 Discord. Other tests exercise fail-closed errors, uncertainty, pause/task changes, fencing, late reconciliation and
 wrapper behavior, and copied-skill and built-wheel tests verify resources independently from source metadata. Actual
 user-authorized platform tests remain separate, and only the Discord history adapter is currently implemented.
+
+## ntfy
+
+After confirming a primary route, optionally run the following with your own
+private topic and a working app link. Set the token in the scheduler environment.
+
+```sh
+task-coach runtime configure-ntfy --server https://ntfy.viadelweb.cloud --topic MY_TOPIC --token-env NTFY_TOKEN --click-url 'sgnl://' --min-overdue-minutes 60 --max-per-day 1
+```
+
+Off by default. After primary acceptance, high priority or overdue tasks qualify.
+Defaults allow one attempt per local day and require 60 minutes overdue for
+ordinary tasks. The helper reserves the attempt before starting a detached HTTP
+sender. Dispatch returns without waiting for ntfy. Failed attempts count toward
+the cap and the sender logs failures to syslog. No automatic retries. Only the task title and
+a short prompt go to the topic. Use `runtime configure-ntfy --disable` to stop.

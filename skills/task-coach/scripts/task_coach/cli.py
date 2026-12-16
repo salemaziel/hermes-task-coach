@@ -270,7 +270,7 @@ def run(argv=None):
         "up to 2 distinct tasks per window (maximum 1..10); "
         "1 unanswered followup per task; intervals 30–120 minutes. Intervals must be 1..1440 "
         "minutes and followups 0..20, fitting within a same-day window at the minimum "
-        "interval. Choose local tasks or preferences for already-configured Discord "
+        "interval. Choose local tasks or preferences for already-configured Discord, Signal or phone "
         "check-ins; setup never connects messaging or enables delivery, "
         "and automation remains disabled.",
     )
@@ -379,12 +379,13 @@ def run(argv=None):
         if getattr(args, "interactive", False):
             if existing and not args.update:
                 raise ValueError("use setup --update --interactive to edit existing settings")
-            print('Local tasks or Discord check-ins? [local]: ', end='', file=sys.stderr, flush=True)
+            print('Local tasks or Discord check-ins? Signal and phone also supported. [local]: ', end='', file=sys.stderr, flush=True)
             mode = input().strip().lower() or 'local'
-            if mode not in ('local', 'discord'):
-                raise ValueError('choose local or discord')
-            if mode == 'discord':
-                print('These are preferences only. Discord must already be configured in Hermes; no messages or schedule are enabled here.', file=sys.stderr)
+            if mode not in ('local', 'discord', 'signal', 'phone'):
+                raise ValueError('choose local or discord, signal or phone')
+            if mode != 'local':
+                print('Optional nudges after route setup: runtime configure-ntfy --topic TOPIC --click-url URL. History is Discord-only.', file=sys.stderr)
+                print(f'These are preferences only. {mode.capitalize()} must already be configured in Hermes; no messages or schedule are enabled here.', file=sys.stderr)
             labels = {
                 'timezone': 'Your timezone (for example Europe/Paris or UTC)',
                 'weekdays': 'Check-in days (mon,tue,wed,thu,fri,sat,sun)',
@@ -403,7 +404,7 @@ def run(argv=None):
                 answer = input().strip()
                 if answer:
                     changes[field] = answer.split(",") if field == "weekdays" else int(answer) if type(default) is int else answer
-            if mode == 'discord' and 'max_tasks_per_window' not in changes:
+            if mode != 'local' and 'max_tasks_per_window' not in changes:
                 label = 'Current' if existing else 'Default'
                 print(f"{label} maximum distinct tasks per window: {config['max_tasks_per_window']}. A reply stops only that task's follow-ups; later tasks remain scheduled.", file=sys.stderr)
                 print('Keep or customize? [keep]: ', end='', file=sys.stderr, flush=True)
@@ -416,7 +417,7 @@ def run(argv=None):
         previous_days = config["weekdays"]
         config.update(changes)
         validate_config(config)
-        if getattr(args, "interactive", False) and mode == 'discord' and len(config['weekdays']) == 7:
+        if getattr(args, "interactive", False) and mode != 'local' and len(config['weekdays']) == 7:
             print('When adding a task, I’ll ask whether you want check-ins on weekdays, weekends, or all. That includes follow-ups.', file=sys.stderr)
         directory.mkdir(mode=0o700, parents=True, exist_ok=True)
         # Ownership/type/symlink checks above permit setup's dedicated-mode repair.

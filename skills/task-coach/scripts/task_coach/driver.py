@@ -11,7 +11,8 @@ import threading
 from functools import wraps
 from inspect import signature
 
-from . import clarification
+import logging
+from . import clarification, platforms, notify
 from .recurrence import same_cycle, same_snapshot
 from .coaching import Coach, UTC, instant, safe_path, validate_binding, sequences, event_episode
 
@@ -49,10 +50,14 @@ class Driver:
     @staticmethod
     def validate_state(state):
         try:
-            if not {'route', 'outbox'} <= set(state) <= {'route', 'outbox', 'clarifications', 'clarification_retry', 'clarification_responses', 'local_first', 'engagements', 'history_consent', 'smart_snooze_enabled', 'smart_snooze_hold'} or not isinstance(state['outbox'], dict):
+            if not {'route', 'outbox'} <= set(state) <= {'route', 'outbox', 'clarifications', 'clarification_retry', 'clarification_responses', 'local_first', 'engagements', 'history_consent', 'smart_snooze_enabled', 'smart_snooze_hold', 'notify'} or not isinstance(state['outbox'], dict):
                 raise ValueError
             if type(state.get('smart_snooze_enabled', False)) is not bool:
                 raise ValueError
+            if 'notify' in state:
+                if not state['route']:
+                    raise ValueError
+                notify.validate(state['notify'])
             if 'history_consent' in state:
                 consent = state['history_consent']
                 if (not isinstance(consent, dict) or set(consent) != {'enabled', 'route', 'generation'}
@@ -205,7 +210,10 @@ class Driver:
                     raise ValueError
             for token, row in state['outbox'].items():
                 required = {'token', 'fence', 'state', 'body', 'route', 'task', 'intent', 'previous', 'evidence'}
-                if not required <= set(row) <= required | {'attempted_at', 'candidate_id', 'uncertain', 'receipt', 'acceptance'}:
+                if not required <= set(row) <= required | {'attempted_at', 'candidate_id', 'uncertain', 'receipt', 'acceptance', 'nudge_day'}:
+                    raise ValueError
+                if 'nudge_day' in row and (row['state'] not in ('accepted', 'confirmed')
+                        or date.fromisoformat(row['nudge_day']).isoformat() != row['nudge_day']):
                     raise ValueError
                 if row['token'] != token or row['route'] != state['route'] or row['state'] not in ('draft', 'sending', 'accepted', 'confirmed'):
                     raise ValueError
@@ -378,10 +386,12 @@ class Driver:
         if not isinstance(route, dict) or set(route) != {'binding', 'platform', 'destination', 'channel_id', 'bot_id'}:
             raise ValueError('invalid route fields')
         validate_binding(route['binding'])
-        if route['platform'] != 'discord' or not all(isinstance(route[k], str) and route[k].strip() for k in ('destination', 'channel_id', 'bot_id')):
-            raise ValueError('only the Discord history adapter is supported')
-        if route['destination'] != 'discord:' + route['channel_id']:
-            raise ValueError('destination must identify the exact Discord channel or thread')
+        if not isinstance(route['platform'], str) or route['platform'] not in platforms.PROFILES or not all(isinstance(route[k], str) and route[k].strip() for k in ('destination', 'channel_id', 'bot_id')):
+            raise ValueError('invalid conversational route')
+        profile = platforms.PROFILES[route['platform']]
+        chat, thread = profile.parse_destination(route['destination'])
+        if chat != route['channel_id'] or (not profile.history_adapter and route['binding']['thread'] != thread):
+            raise ValueError('destination must identify the exact channel or thread')
         binding = route['binding']
         channel = binding['chat'] if binding['thread'] == 'none' else binding['thread']
         if route['channel_id'] != channel:
@@ -398,6 +408,7 @@ class Driver:
                 raise ValueError('cannot rebind a nonempty outbox; use a separate data directory')
             if state['route'] != route:
                 state.pop('history_consent', None)
+                state.pop('notify', None)
             state['route'] = route
         return dict(configured=True, route=route, live_verified=False)
 
@@ -410,6 +421,8 @@ class Driver:
                     raise ValueError('history preference must be boolean')
                 if state['route'] is None:
                     raise ValueError('runtime setup not confirmed')
+                if enabled:
+                    platforms.require_history(state['route'])
                 if enabled and (not confirm or route != state['route']):
                     raise ValueError('history requires explicit confirmation of the exact route')
                 state['history_consent'] = dict(enabled=enabled, route=state['route'], generation=uuid.uuid4().hex)
@@ -422,6 +435,7 @@ class Driver:
     def history_plan(self, *, purpose, target, confirm=False):
         """Declare caller intent for one bounded on-demand read; no fetch or proof of intent."""
         preference = self.history_preference()
+        platforms.require_history(preference['route'])
         if not preference['enabled']:
             raise ValueError('Discord history authorization required (default OFF)')
         if (not confirm or purpose not in ('reply-recovery', 'delivery-verification')
@@ -533,6 +547,7 @@ class Driver:
 
     def _require_history(self):
         preference = self.history_preference()
+        platforms.require_history(preference['route'])
         if not preference['enabled']:
             raise ValueError('Discord history authorization required (default OFF)')
 
@@ -673,6 +688,8 @@ class Driver:
         state = 'unavailable' if history_error or history_available is False else 'available' if history_available else 'unknown'
         local_first = self.local_first(now=now if now is not None else datetime.now(UTC))
         preference = self.history_preference()
+        if preference['route'] and not platforms.PROFILES[preference['route']['platform']].history_adapter:
+            state = 'unavailable'
         return dict(local_first=local_first,
                     history=dict(state=state, source='caller-inventory-or-attempt', error=history_error,
                                  consent=preference, routine_reads_allowed=False,
@@ -769,6 +786,9 @@ class Driver:
 
     def local_first(self, *, now=None):
         with self.transaction(readonly=True) as runtime:
+            # Only Discord can complete the preserved history-based delivery protocol.
+            if runtime['route'] and not platforms.PROFILES[runtime['route']['platform']].history_adapter:
+                return True
             policy = runtime.get('local_first')
             if policy is None:
                 return False
@@ -832,9 +852,14 @@ class Driver:
         prepared = self.preflight(now=now)
         if not prepared['wakeAgent'] or prepared['intent']['event_token'] != token:
             raise ValueError('event is not currently available')
-        if not isinstance(body, str) or not body.strip() or len(body) > 1800 or 'MEDIA:' in body:
-            raise ValueError('draft must be nonempty plain text of at most 1800 characters')
+        if not isinstance(body, str) or not body.strip() or 'MEDIA:' in body:
+            raise ValueError('draft must be nonempty plain text')
         with self.transaction() as state:
+            profile = platforms.PROFILES[state['route']['platform']]
+            if not body.endswith(profile.reply_hint):
+                body += profile.reply_hint
+            if len(body) > profile.max_body:
+                raise ValueError(f'draft including reply hint exceeds {profile.max_body} characters')
             existing = state['outbox'].get(token)
             if existing:
                 if existing['body'] != body:
@@ -980,7 +1005,15 @@ class Driver:
                 if not isinstance(payload, dict):
                     raise ValueError('send result must be a JSON object')
                 message_id = payload.get('message_id')
-                if result.returncode or payload.get('success') is not True or payload.get('skipped') or payload.get('error') or not isinstance(message_id, str) or not message_id.strip():
+                platform = row['route']['platform']
+                if platform != 'discord' and type(message_id) is int and message_id > 0:
+                    message_id = str(message_id)
+                if result.returncode or payload.get('success') is not True or payload.get('skipped') or payload.get('error'):
+                    raise ValueError('send did not return a positive message identifier')
+                if platform != 'discord' and message_id in (None, ''):
+                    message_id = 'synthetic-' + uuid.uuid4().hex
+                    logging.warning('%s accepted without native message ID; quote matching unavailable', platform)
+                if not isinstance(message_id, str) or not message_id.strip():
                     raise ValueError('send did not return a positive message identifier')
                 if any(other['token'] != token and other['route'] == row['route']
                        and (other.get('candidate_id') == message_id or other.get('receipt', {}).get('message_id') == message_id)
@@ -999,6 +1032,11 @@ class Driver:
         result = self.row(token, fence)
         if result['state'] == 'accepted':
             self.coach.reconcile(result['receipt'], now=result['receipt']['delivered_at'])
+            if state.get('notify'):
+                try:
+                    notify.nudge(self, result)
+                except Exception:
+                    logging.warning('Optional ntfy nudge failed')
         return result
 
     @history_ingress
@@ -1419,7 +1457,7 @@ class Driver:
             'Task check-in days (weekdays/weekends/all) narrow the global allowed days for both openers and followups; never override them for overdue tasks. '
             'A smart-snooze guard suppresses ALL Task Coach notifications until the saved window expiry; stop without drafting or sending. Never reset or replay held opportunities. '
             'Compose only for the returned current task; runtime draft then runtime dispatch --hermes ' + str(hermes_path) + '. '
-            'Native Hermes send is the only transport. Accepted is transport acceptance, not independently verified arrival. '
+            'Native Hermes send is the only transport for conversations. Accepted is transport acceptance, not independently verified arrival. '
             'Optional history failure or an absent anchor is a verification warning, never a local-first scheduling lock. '
             'Never revive missed slots or resend attempted/uncertain events. Actual failed/uncertain sends require [CRON_FAILURE]; quiet guards and optional verification warnings are separate. '
             'No final chat delivery: delivery is handled by the helper.')
@@ -1441,6 +1479,14 @@ class Driver:
             'Retain exact identities for retries; preserve immutable clarification outcomes, resolving/resolved choices and uncertain attempts. '
             'Smart Snooze defaults OFF; runtime smart-snooze reads or explicitly changes it with --enable/--disable. A new start-work reply while ON holds all Task Coach notifications for the remaining current local window, without task changes. Disable clears the hold; old message retries never recreate it. A send already in flight cannot be recalled. '
             'Pause uses coach pause and readback; completion, snooze and other task edits need separate explicit intent.')
+        route = self._history_state()['route'] if (self.directory / 'outbox.sqlite3').is_file() else None
+        if route and route['platform'] != 'discord':
+            platform = route['platform']
+            prompt = f'Active route is {platform}. ' + prompt.replace('Discord history', 'history')
+            instruction = (f'Active route is {platform}. Use runtime context --reply-to-message-id with trusted reply metadata. '
+                           + instruction.split('Inspect runtime history-preference')[0]
+                           + 'History unavailable. Clarify unmatched replies with the owner. '
+                           + instruction[instruction.index('Smart Snooze defaults OFF'):])
         history_policy = dict(default='off', routine_reads_allowed=False,
             purposes=['reply-recovery', 'delivery-verification'], limit=25, max_pages=1,
             max_payload_bytes=131072, max_message_bytes=8192,
@@ -1465,7 +1511,7 @@ class Driver:
                 return None
         if not rows:
             return None
-        row = max(rows, key=lambda r: (instant(r['receipt']['delivered_at']), int(r['receipt']['message_id'])))
+        row = platforms.latest(rows)
         if clarification.retry_row(row):
             records = self.status().get('clarifications', {})
             if not clarification.current_cycles(self, [records[key] for key in row['intent']['clarification_ids']]):
@@ -1577,6 +1623,7 @@ def _validate_pages(pages, route, anchor, now, *, recovery_start=None):
 def add_parser(commands):
     runtime = commands.add_parser('runtime', help='Native Hermes integration; explicit setup required')
     operations = runtime.add_subparsers(dest='runtime_command', required=True)
+    notify.add_parser(operations)
     snooze = operations.add_parser('smart-snooze', help='Read or change Smart Snooze (default OFF); never activates cron')
     toggle = snooze.add_mutually_exclusive_group()
     toggle.add_argument('--enable', action='store_true')
@@ -1653,6 +1700,8 @@ def add_parser(commands):
 def run_cli(directory, args):
     driver = Driver(directory)
     operation = args.runtime_command
+    if operation == 'configure-ntfy':
+        return notify.configure(driver, args)
     if operation == 'smart-snooze':
         return driver.smart_snooze(enabled=True if args.enable else False if args.disable else None)
     if operation == 'history-plan':

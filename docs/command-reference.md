@@ -172,16 +172,15 @@ python3 "<skill_dir>/scripts/task-coach.py" runtime smart-snooze --disable
 
 ## Delivery and Discord history
 
-Proactive coaching uses local task data, recorded replies, your allowed windows,
-and a global pause. Native Hermes send is the only transport. Successful sends
-are recorded as accepted delivery: the transport accepted the message, not that
-a person read it.
+| Feature | Discord | Signal | Phone | ntfy |
+|---|---|---|---|---|
+| Native check-ins and replies | Yes | Yes | Yes | No |
+| Optional history | Yes | No | No | No |
+| Notification only | No | No | No | Yes |
 
-Only Discord is supported for automatic check-ins, using an existing Hermes
-connection. Discord history is off by default. Local tasks, accepted delivery,
-and normal reply handling work without it. History is read only for an explicitly
-requested reply recovery or delivery verification, one bounded page, never during
-routine check-ins.
+Use one configured Hermes route per directory. Acceptance does not prove arrival.
+Discord history defaults off and requires explicit on-demand consent.
+For sparse alerts see [ntfy setup](../skills/task-coach/references/native-runtime.md#ntfy).
 
 ## Optional pip install
 
