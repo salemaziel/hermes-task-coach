@@ -856,6 +856,8 @@ class Driver:
             raise ValueError('draft must be nonempty plain text')
         with self.transaction() as state:
             profile = platforms.PROFILES[state['route']['platform']]
+            if profile.reply_hint:
+                body = body.rstrip()
             if not body.endswith(profile.reply_hint):
                 body += profile.reply_hint
             if len(body) > profile.max_body:
@@ -1479,7 +1481,11 @@ class Driver:
             'Retain exact identities for retries; preserve immutable clarification outcomes, resolving/resolved choices and uncertain attempts. '
             'Smart Snooze defaults OFF; runtime smart-snooze reads or explicitly changes it with --enable/--disable. A new start-work reply while ON holds all Task Coach notifications for the remaining current local window, without task changes. Disable clears the hold; old message retries never recreate it. A send already in flight cannot be recalled. '
             'Pause uses coach pause and readback; completion, snooze and other task edits need separate explicit intent.')
-        route = self._history_state()['route'] if (self.directory / 'outbox.sqlite3').is_file() else None
+        outbox = self.directory / 'outbox.sqlite3'
+        route = None
+        if outbox.is_file() and (outbox.stat().st_size or any(
+                Path(str(outbox) + suffix).exists() for suffix in ('-journal', '-wal', '-shm'))):
+            route = self._history_state()['route']
         if route and route['platform'] != 'discord':
             platform = route['platform']
             prompt = f'Active route is {platform}. ' + prompt.replace('Discord history', 'history')
@@ -1487,6 +1493,8 @@ class Driver:
                            + instruction.split('Inspect runtime history-preference')[0]
                            + 'History unavailable. Clarify unmatched replies with the owner. '
                            + instruction[instruction.index('Smart Snooze defaults OFF'):])
+            if platform == 'phone':
+                instruction += ' Suggest quote-reply only when the relay returned a native message ID for that check-in.'
         history_policy = dict(default='off', routine_reads_allowed=False,
             purposes=['reply-recovery', 'delivery-verification'], limit=25, max_pages=1,
             max_payload_bytes=131072, max_message_bytes=8192,

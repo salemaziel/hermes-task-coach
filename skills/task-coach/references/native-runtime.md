@@ -670,15 +670,22 @@ user-authorized platform tests remain separate, and only the Discord history ada
 ## ntfy
 
 After confirming a primary route, optionally run the following with your own
-private topic and a working app link. Set the token in the scheduler environment.
+private topic and a working app link. Choose a trusted HTTPS server explicitly.
+Reconfigure any saved former default before nudges resume. Anyone with read
+access to the topic can see titles. Set the token in the scheduler environment.
+Use a dedicated `NTFY_[A-Z0-9_]+` variable and ASCII URLs (percent-encode Unicode).
+Before upgrading, disable any old settings with incompatible URLs or token names
+using `runtime configure-ntfy --disable`. Invalid saved settings block runtime validation.
+Missing or malformed tokens skip the nudge without using the daily cap.
 
 ```sh
-task-coach runtime configure-ntfy --server https://ntfy.viadelweb.cloud --topic MY_TOPIC --token-env NTFY_TOKEN --click-url 'sgnl://' --min-overdue-minutes 60 --max-per-day 1
+task-coach runtime configure-ntfy --server https://ntfy.example.org --topic MY_TOPIC --token-env NTFY_TOKEN --click-url 'sgnl://' --min-overdue-minutes 60 --max-per-day 1
 ```
 
 Off by default. After primary acceptance, high priority or overdue tasks qualify.
 Defaults allow one attempt per local day and require 60 minutes overdue for
-ordinary tasks. The helper reserves the attempt before starting a detached HTTP
+ordinary tasks. Date-only tasks start accruing overdue time at the next local
+midnight. Timestamped tasks use their exact due instant. The helper reserves the attempt before starting a detached HTTP
 sender. Dispatch returns without waiting for ntfy. Failed attempts count toward
 the cap and the sender logs failures to syslog. No automatic retries. Only the task title and
 a short prompt go to the topic. Use `runtime configure-ntfy --disable` to stop.

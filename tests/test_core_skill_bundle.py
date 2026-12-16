@@ -91,6 +91,8 @@ class SkillBundleTest(unittest.TestCase):
                 "skills/task-coach/scripts/task_coach/cli.py",
                 "skills/task-coach/scripts/task_coach/coaching.py",
                 "skills/task-coach/scripts/task_coach/driver.py",
+                "skills/task-coach/scripts/task_coach/platforms.py",
+                "skills/task-coach/scripts/task_coach/notify.py",
                 "skills/task-coach/scripts/task_coach/clarification.py",
                 "skills/task-coach/scripts/task_coach/recurrence.py",
             ],

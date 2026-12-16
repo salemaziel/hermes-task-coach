@@ -384,7 +384,7 @@ def run(argv=None):
             if mode not in ('local', 'discord', 'signal', 'phone'):
                 raise ValueError('choose local or discord, signal or phone')
             if mode != 'local':
-                print('Optional nudges after route setup: runtime configure-ntfy --topic TOPIC --click-url URL. History is Discord-only.', file=sys.stderr)
+                print('Optional nudges share task titles with the ntfy server and topic readers. After route setup: runtime configure-ntfy --server HTTPS_URL --topic TOPIC --click-url URL. History is Discord-only.', file=sys.stderr)
                 print(f'These are preferences only. {mode.capitalize()} must already be configured in Hermes; no messages or schedule are enabled here.', file=sys.stderr)
             labels = {
                 'timezone': 'Your timezone (for example Europe/Paris or UTC)',

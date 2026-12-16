@@ -10,7 +10,7 @@ class Profile:
     id_kind: str
     max_body: int
     history_adapter: bool = False
-    reply_hint: str = '\n\nQuote-reply this message to answer.'
+    reply_hint: str = '\n\nReply and mention the task.'
 
     def parse_destination(self, dest):
         match = re.fullmatch(self.pattern, dest)

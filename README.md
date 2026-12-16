@@ -68,7 +68,7 @@ guessing.
 Task Coach can send check-ins through an already-configured Discord, Signal or
 phone connection in Hermes. One route is used for conversation. An optional
 self-hosted ntfy topic can send sparse overdue or high-priority nudges with a link
-back to that conversation. It never carries the conversation itself. Local task
+back to that conversation. The ntfy server and topic readers see task titles. Local task
 management and coaching on demand work with check-ins off. Task Coach never
 creates a messaging account or asks for credentials.
 
