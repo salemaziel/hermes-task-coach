@@ -3,6 +3,8 @@ from pathlib import Path
 import unittest
 import json
 import subprocess
+import multiprocessing
+import sqlite3
 import test_core_driver as legacy
 from unittest.mock import patch
 import test_core_local_first as fixtures
@@ -13,6 +15,15 @@ from task_coach.driver import Driver
 def route(platform, chat):
     return dict(binding=dict(fixtures.BINDING, chat=chat), platform=platform,
                 destination=platform + ':' + chat, channel_id=chat, bot_id='hermes')
+
+
+def concurrent_nudge(directory, row, barrier, count):
+    def record(*args):
+        with count.get_lock():
+            count.value += 1
+    with patch.object(notify, 'launch', record):
+        barrier.wait(timeout=20)
+        notify.nudge(Driver(directory), row)
 
 
 class Routes(unittest.TestCase):
@@ -125,10 +136,22 @@ class Routes(unittest.TestCase):
             self.assertEqual(kwargs['stdout'], subprocess.DEVNULL)
             self.assertEqual(kwargs['stderr'], subprocess.DEVNULL)
             self.assertNotIn('private title', argv)
-            self.assertEqual(json.load(kwargs['stdin']), [{}, 'private title'])
+            self.assertEqual(json.load(kwargs['stdin']), [config, 'private title'])
         spawn.side_effect = inspect
-        notify.launch({}, 'private title')
-        spawn.assert_called_once()
+        config = dict(server='https://ntfy.example.org', topic='tasks', click_url='sgnl://',
+                      token_env='NTFY_TOKEN', min_overdue_minutes=60, max_per_day=1)
+        with patch.dict('os.environ', dict(NTFY_TOKEN='chosen', NTFY_OTHER='private',
+                         DISCORD_TOKEN='unrelated', SSL_CERT_FILE='/test/ca.pem'), clear=True):
+            notify.launch(config, 'private title')
+            self.assertEqual(spawn.call_args.kwargs['env'],
+                             {'NTFY_TOKEN': 'chosen', 'SSL_CERT_FILE': '/test/ca.pem'})
+            config['token_env'] = None
+            notify.launch(config, 'private title')
+            self.assertEqual(spawn.call_args.kwargs['env'], {'SSL_CERT_FILE': '/test/ca.pem'})
+            config['token_env'] = 'DISCORD_TOKEN'
+            with self.assertRaises(ValueError):
+                notify.launch(config, 'private title')
+            self.assertEqual(spawn.call_count, 2)
 
     def test_explicit_server_required_except_disable(self):
         driver = Driver(self.data)
@@ -199,3 +222,54 @@ class Routes(unittest.TestCase):
         _, row = self.send('phone', 'phone', None)
         self.assertNotIn('Quote-reply', row['body'])
         self.assertIn('only when the relay returned a native message ID', plan()['inbound_instruction'])
+
+    def test_upgrade_invalid_ntfy_preserves_primary_runtime(self):
+        driver, _ = self.send('phone', 'phone', 'existing-id')
+        original = driver.status()
+        for change, command in [(dict(token_env='OLD_TOKEN'), ('status',)),
+                                (dict(click_url='sgnl://日'), ('configure-ntfy', '--disable'))]:
+            config = dict(server='https://ntfy.example.org', topic='test', token_env=None,
+                          click_url='sgnl://', min_overdue_minutes=60, max_per_day=1)
+            config.update(change)
+            with sqlite3.connect(self.data / 'outbox.sqlite3') as db:
+                db.execute('UPDATE runtime SET value=?', (json.dumps(dict(original, notify=config)),))
+            with self.assertLogs(level='WARNING'), driver.transaction(readonly=True, adopt=False) as state:
+                self.assertEqual(state, original)
+            with self.assertLogs(level='WARNING') as logs:
+                result = self.cli('runtime', *command)
+            self.assertIn('ntfy', ' '.join(logs.output))
+            self.assertEqual(result, original if command == ('status',) else {'enabled': False})
+            with sqlite3.connect(self.data / 'outbox.sqlite3') as db:
+                self.assertEqual(json.loads(db.execute('SELECT value FROM runtime').fetchone()[0]), original)
+
+    def test_ntfy_recovery_does_not_mask_corrupt_outbox(self):
+        driver = Driver(self.data)
+        driver.configure(route('phone', 'phone'), confirm=True)
+        corrupt = dict(driver.status(), notify={}, outbox='invalid')
+        with sqlite3.connect(self.data / 'outbox.sqlite3') as db:
+            db.execute('UPDATE runtime SET value=?', (json.dumps(corrupt),))
+        with self.assertLogs(level='WARNING'), self.assertRaises(ValueError):
+            driver.status()
+
+    def test_concurrent_nudges_reserve_one_attempt(self):
+        driver, row = self.send('phone', 'phone', 'concurrent')
+        row['task']['priority'] = 'high'
+        self.cli('runtime', 'configure-ntfy', '--server', 'https://ntfy.example.org',
+                 '--topic', 'test', '--click-url', 'sgnl://', '--max-per-day', '2')
+        ctx = multiprocessing.get_context('spawn')
+        barrier, count = ctx.Barrier(2), ctx.Value('i', 0)
+        children = [ctx.Process(target=concurrent_nudge, args=(self.data, row, barrier, count))
+                    for _ in range(2)]
+        try:
+            for child in children:
+                child.start()
+            for child in children:
+                child.join(30)
+                self.assertEqual(child.exitcode, 0)
+        finally:
+            for child in children:
+                if child.is_alive():
+                    child.terminate()
+                    child.join()
+        self.assertEqual(count.value, 1)
+        self.assertIn('nudge_day', driver.status()['outbox'][row['token']])

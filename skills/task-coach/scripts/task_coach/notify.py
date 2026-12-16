@@ -114,6 +114,12 @@ def nudge(driver, row):
 
 
 def launch(config, title):
+    validate(config)
+    network_keys = ('SSL_CERT_FILE', 'SSL_CERT_DIR', 'HTTPS_PROXY', 'https_proxy',
+                    'NO_PROXY', 'no_proxy')
+    env = {key: os.environ[key] for key in network_keys if key in os.environ}
+    if config['token_env']:
+        env[config['token_env']] = bearer_token(config)
     # A CLI daemon thread would die on exit. Keep private data off argv and
     # detach every standard stream so callers can collect their output at once.
     with tempfile.TemporaryFile() as payload:
@@ -121,7 +127,7 @@ def launch(config, title):
         payload.seek(0)
         subprocess.Popen([sys.executable, '-I', '-B', os.path.abspath(__file__)],
                          stdin=payload, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                         start_new_session=True)
+                         start_new_session=True, env=env)
 
 
 def deliver(config, title):

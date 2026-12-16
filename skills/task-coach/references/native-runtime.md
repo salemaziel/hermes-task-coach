@@ -674,8 +674,8 @@ private topic and a working app link. Choose a trusted HTTPS server explicitly.
 Reconfigure any saved former default before nudges resume. Anyone with read
 access to the topic can see titles. Set the token in the scheduler environment.
 Use a dedicated `NTFY_[A-Z0-9_]+` variable and ASCII URLs (percent-encode Unicode).
-Before upgrading, disable any old settings with incompatible URLs or token names
-using `runtime configure-ntfy --disable`. Invalid saved settings block runtime validation.
+Invalid saved ntfy settings trigger a warning and disable nudges. Check-ins continue.
+Run `runtime status` to clear invalid settings, then configure ntfy again if desired.
 Missing or malformed tokens skip the nudge without using the daily cap.
 
 ```sh

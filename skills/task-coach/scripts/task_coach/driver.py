@@ -363,8 +363,17 @@ class Driver:
                         if len(rows) != 1 or rows[0][0] != 1:
                             raise ValueError('invalid runtime state')
                         state = json.loads(rows[0][1])
-                    self.validate_state(state)
                     original = None if empty else json.dumps(state)
+                    # Recover only persisted optional settings. New writes still validate strictly.
+                    if isinstance(state, dict) and 'notify' in state:
+                        try:
+                            notify.validate(state['notify'])
+                        except ValueError:
+                            logging.warning('Invalid saved ntfy settings disabled. Run runtime configure-ntfy to restore nudges.')
+                            del state['notify']
+                            if readonly:
+                                original = json.dumps(state)
+                    self.validate_state(state)
                     if adopt and 'local_first' not in state:
                         state['local_first'] = dict(after_day=self._policy_boundary(state))
                         self.validate_state(state)
