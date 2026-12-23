@@ -126,7 +126,7 @@ class InstalledSkillTest(unittest.TestCase):
     def test_copied_skill_help_needs_no_install_or_initialization(self):
         result = self.invoke("--help")
         self.assertIn("setup", result.stdout)
-        self.assertIn("automation remains disabled", self.invoke("setup", "--help").stdout)
+        self.assertIn("automation remains disabled", " ".join(self.invoke("setup", "--help").stdout.split()))
         self.assertFalse((self.root / "fake profile").exists())
         self.assertFalse((self.root / "fake home").exists())
         self.assertFalse((self.root / "fake xdg").exists())

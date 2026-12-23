@@ -14,8 +14,8 @@ metadata:
 
 Use the bundled helper as the source of truth, never remembered task contents.
 Local task management needs no messaging platform. Optional proactive coaching uses
-native Hermes cron and `hermes send`; today the only history adapter is Discord, and
-no other platform is supported for automated coaching. Never configure messaging
+native Hermes cron and `hermes send` through Discord, Signal or phone; the only
+history adapter is Discord. Never configure messaging
 accounts or request credentials — select an already configured Hermes route.
 Synthetic tests and saved settings are not live platform verification.
 
@@ -159,6 +159,10 @@ task/check-in records. `runtime context --binding` may return an applicable acce
 event; pass a real reply target with `--reply-to-message-id`. If it returns nothing,
 use list, search and show in the authorized data scope. Ask which task when
 ambiguous; never guess the newest. Do not read Discord history to resolve a reply.
+Signal or phone may accept a send without returning its message ID; the saved synthetic
+receipt cannot match a later quote-reply, so ask which task the user means when the
+conversation does not identify it. Phone message IDs are opaque and are matched by
+exact value rather than ordered.
 
 Record clear engagement BEFORE substantive assistance, memory recall or delegation
 when an applicable accepted event exists, using the genuine owner, inbound message
@@ -224,7 +228,7 @@ Delivery route, installation, live testing and ongoing activation stay separatel
 explicit: default policy never means automatic sending.
 
 Local eligibility, recorded engagement, windows, spacing, budgets and global pause
-authorize both openers and follow-ups. Native Hermes send is the only transport. A
+authorize both openers and follow-ups. Use native Hermes send for conversations. A
 positive `success:true` with a message id persists `accepted` delivery and advances
 ordinary work without history — transport acceptance, not verified arrival. An
 optional `confirm` enriches the outbox as `confirmed`; its failure is a verification
@@ -310,7 +314,8 @@ cancelling a task and pausing check-ins.
 Open naturally, then ask one short question at a time, reusing saved settings from
 `setup` readback when a store exists.
 
-1. Mode. If trusted gateway context identifies this conversation as Discord, present
+1. Mode. If trusted gateway context identifies this conversation as Discord, Signal
+   or phone, present
    Yes as the default: “Enable Proactive Mode? Default: Yes.” Follow with: “This is
    where Task Coach shines: instead of waiting for you to remember to ask for help,
    I'll check in here about your tasks, help you get started, and work through what's
@@ -322,14 +327,16 @@ Open naturally, then ask one short question at a time, reusing saved settings fr
 2. Local-only. Ask timezone only if dates need it: accept a city or region and
    resolve it with confirmation instead of demanding an IANA name. Run `setup` with
    confirmed flags. Do not ask weekdays, windows, follow-up limits or routes.
-3. Route. Check-ins require an already configured Discord connection; do not imply
-   other platforms or account provisioning. Confirm the exact route from trusted context,
+3. Route. Check-ins require an already configured Discord, Signal or phone connection;
+   do not imply account provisioning. Confirm the exact route from trusted context,
    then ask: “Send your check-ins here in this conversation? Default: Yes.”
    Explain that this is where check-ins arrive and that a dedicated channel is also
    possible. If the user declines, resolve their named destination through supported
    discovery and confirm the exact match. Run `runtime configure --confirm-setup` with
    that exact route before any preference write; the runtime refuses pre-route writes.
-4. History. Only after check-ins and a confirmed destination, ask separately: “May I
+   Before offering `runtime configure-ntfy`, explain that the ntfy server and topic
+   readers receive task titles. Ask the user to choose a trusted server and private topic.
+4. History. On Discord only, after check-ins and a confirmed destination, ask: “May I
    read a small amount of Discord history here only when you explicitly ask to
    recover a reply or verify delivery? It can include unrelated messages and adds
    model input tokens, including repeated reads. Task Coach works without it, and
@@ -457,6 +464,8 @@ wanted, and follow the reset notes in the reference.
 - [Module entry point](scripts/task_coach/__main__.py)
 - [Task CLI and storage](scripts/task_coach/cli.py)
 - [Transport-neutral coaching engine](scripts/task_coach/coaching.py)
+- [Conversational platform profiles](scripts/task_coach/platforms.py)
+- [Optional ntfy notifications](scripts/task_coach/notify.py)
 - [Native Hermes driver and Discord history validator](scripts/task_coach/driver.py)
 - [Bounded clarification lifecycle](scripts/task_coach/clarification.py)
 - [Completion-based recurrence](scripts/task_coach/recurrence.py)

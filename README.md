@@ -17,7 +17,7 @@ Automatic check-ins are optional and off until you configure them.
 
 You need Python 3.11 or newer with SQLite and timezone data. Linux is the
 qualified platform. There are no third-party runtime dependencies. Optional
-proactive check-ins also need an existing Discord connection in Hermes.
+proactive check-ins need an existing Discord, Signal or phone connection in Hermes.
 
 Install the skill into your Hermes profile:
 
@@ -65,9 +65,19 @@ guessing.
 
 ### Proactive check-ins
 
-Task Coach can send check-ins through an already-configured Discord connection
-in Hermes. Local task management and coaching on demand work with check-ins off.
-Task Coach never creates a messaging account or asks for credentials.
+Task Coach can send check-ins through an already-configured Discord, Signal or
+phone connection in Hermes. One route is used for conversation. An optional
+self-hosted ntfy topic can send sparse overdue or high-priority nudges with a link
+back to that conversation. The ntfy server and topic readers see task titles. Local task
+management and coaching on demand work with check-ins off. Task Coach never
+creates a messaging account or asks for credentials.
+
+| Feature | Discord | Signal | Phone | ntfy |
+| --- | --- | --- | --- | --- |
+| Check-ins and replies | Yes | Yes | Yes | No |
+| Reply-to task matching | Yes | With native ID | With native ID | No |
+| Optional delivery verification | Yes | No | No | No |
+| Sparse notification nudges | No | No | No | Yes |
 
 You choose the days, hours, maximum number of tasks and follow-up limits.
 By default, the coach checks in about up to two different tasks per day, with up
@@ -78,7 +88,7 @@ per day and the number of follow-ups per task.
 Missed opportunities are not caught up, and the maximum is a ceiling, not a quota.
 You can ask Hermes to pause check-ins at any time.
 
-**Discord history is off by default.** It is read only for an explicitly requested
+**Discord history is off by default.** It is available only on Discord and is read for an explicitly requested
 reply recovery or delivery verification, one bounded page, never during routine
 check-ins.
 
@@ -108,12 +118,12 @@ when you actually finished. Missed occurrences do not build up a backlog.
 ## Troubleshooting
 
 - **No messages arrive** — ask Hermes to check that your check-in schedule is
-  active, a Discord destination is configured, and global pause is off.
+  active, a supported destination is configured, and global pause is off.
 - **A task never gets check-ins** — its days may not overlap your global schedule,
   or a recurring task may not be due yet.
 - **Fewer check-ins than the maximum** — the maximum is a ceiling, not a quota;
   task eligibility and available time can reduce the number.
-- **Check-ins in the TUI** — reply in your configured Discord conversation;
+- **Check-ins in the TUI** — reply in your configured conversation;
   the TUI is a working surface, not a notification target.
 
 For direct commands, setup defaults, storage details, scheduling mechanics and
