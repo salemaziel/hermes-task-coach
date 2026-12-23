@@ -66,6 +66,8 @@ class Driver:
                         or consent['route'] != state['route']):
                     raise ValueError
                 Driver.validate_route(consent['route'])
+                if consent['enabled']:
+                    platforms.require_history(consent['route'])
             if 'local_first' in state:
                 policy = state['local_first']
                 if not isinstance(policy, dict) or set(policy) != {'after_day'}:

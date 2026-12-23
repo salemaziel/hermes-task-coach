@@ -4,7 +4,9 @@ import unittest
 import json
 import subprocess
 import multiprocessing
+import socket
 import sqlite3
+import threading
 import test_core_driver as legacy
 from unittest.mock import patch
 import test_core_local_first as fixtures
@@ -273,3 +275,47 @@ class Routes(unittest.TestCase):
                     child.join()
         self.assertEqual(count.value, 1)
         self.assertIn('nudge_day', driver.status()['outbox'][row['token']])
+
+    def test_validate_state_rejects_history_consent_on_non_discord(self):
+        for platform, chat in (('signal', '+15551234567'), ('phone', 'phone')):
+            target = route(platform, chat)
+            base = dict(route=target, outbox={}, local_first=dict(after_day=None), smart_snooze_enabled=False)
+            Driver.validate_state(dict(base, history_consent=dict(enabled=False, route=target, generation='g1')))
+            with self.subTest(platform=platform), self.assertRaises(ValueError):
+                Driver.validate_state(dict(base, history_consent=dict(enabled=True, route=target, generation='g1')))
+
+    def test_detached_worker_real_subprocess(self):
+        connected = threading.Event()
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
+            listener.bind(('127.0.0.1', 0))
+            listener.listen(1)
+            listener.settimeout(10)
+            port = listener.getsockname()[1]
+
+            def accept_once():
+                try:
+                    conn, _ = listener.accept()
+                except OSError:
+                    return
+                with conn:
+                    connected.set()
+
+            server = threading.Thread(target=accept_once, daemon=True)
+            server.start()
+            config = dict(server=f'https://127.0.0.1:{port}', topic='tasks', click_url='sgnl://',
+                          token_env='NTFY_TOKEN', min_overdue_minutes=60, max_per_day=1)
+            children = []
+            real_popen = subprocess.Popen
+
+            def capture(*args, **kwargs):
+                proc = real_popen(*args, **kwargs)
+                children.append(proc)
+                return proc
+
+            with patch.dict('os.environ', {'NTFY_TOKEN': 'secret-token'}, clear=True), \
+                 patch('task_coach.notify.subprocess.Popen', side_effect=capture):
+                notify.launch(config, 'private title')
+            self.assertEqual(len(children), 1)
+            self.assertEqual(children[0].wait(timeout=10), 1)
+            server.join(timeout=5)
+            self.assertTrue(connected.is_set())
